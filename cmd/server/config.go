@@ -45,23 +45,14 @@ type Config struct {
 		PollIntervalSec int `json:"poll_interval_sec"`
 	} `json:"panel"`
 
+	// Update 已停用的旧版自动更新配置：为兼容既有 config.json 保留解析，
+	// 不再参与任何逻辑，面板也不再展示；保存其他配置时既有键原样保留。
 	Update struct {
-		// AutoEnabled 每日按上海时间自动检查并安装原生 Release。
-		AutoEnabled bool `json:"auto_enabled"`
-		// AutoTime 自动更新时间，格式 HH:MM（Asia/Shanghai）。
-		AutoTime string `json:"auto_time"`
-		// Proxy 更新走哪个出口（issue #198，可热生效）：空 = 不显式设置；
-		// 支持 http:// / https:// / socks5://。出站被墙、api.github.com 通而
-		// release-assets 不通时填这里（或 mirror）。
-		Proxy string `json:"proxy"`
-		// ProxyFromEnv 是否沿用进程环境变量里的 HTTP(S)_PROXY（默认 true）。
-		// 设为 false 时只看 proxy 字段——容器里环境变量被别处塞了值、但更新
-		// 需要走另一条通道时用。
-		ProxyFromEnv *bool `json:"proxy_from_env"`
-		// Mirror 资产下载镜像前缀（issue #198），例如 https://ghfast.top/。
-		// 只作用于**资产下载**：Release 元数据（tag/digest/size）永远直连
-		// api.github.com，校验口径不变，镜像无法投毒。空 = 直连。
-		Mirror string `json:"mirror"`
+		AutoEnabled  bool   `json:"auto_enabled"`
+		AutoTime     string `json:"auto_time"`
+		Proxy        string `json:"proxy"`
+		ProxyFromEnv *bool  `json:"proxy_from_env"`
+		Mirror       string `json:"mirror"`
 	} `json:"update"`
 
 	Accounts struct {
@@ -968,7 +959,6 @@ func Default() *Config {
 	c.Server.MaxPayloadBytes = 64 << 20
 	c.Upstream.RestrictionHoldSeconds = 1800
 	c.Panel.PackageDetailLimit = 5
-	c.Update.AutoTime = "04:00"
 	// 账号目录热重载（issue #199）：默认 10s 轮询、连续 2 次确认才删。
 	c.Accounts.ReloadInterval = "10s"
 	c.Accounts.ReloadDeleteConfirm = 2
@@ -1554,12 +1544,6 @@ func (c *Config) normalize() error {
 	if c.Watchdog.IntervalSeconds <= 0 {
 		c.Watchdog.IntervalSeconds = 3600
 	}
-	if c.Update.AutoTime == "" {
-		c.Update.AutoTime = "04:00"
-	}
-	if !isClockTime(c.Update.AutoTime) {
-		return fmt.Errorf("update.auto_time: %q 不是合法时间（HH:MM，按上海时间）", c.Update.AutoTime)
-	}
 	// PollIntervalSec 不做回落：0 = 缺省（前端 5s），负数 = 关闭自动刷新。
 	// 两者都是合法取值，normalize 必须原样保留（回落会把「关闭」变成「5 秒」）。
 	if c.Logging.RequestRetentionDays <= 0 {
@@ -2090,20 +2074,6 @@ func checkHourRange(field, switchKey string, hours []int) error {
 		}
 	}
 	return nil
-}
-
-func isClockTime(value string) bool {
-	if len(value) != 5 || value[2] != ':' {
-		return false
-	}
-	for _, i := range []int{0, 1, 3, 4} {
-		if value[i] < '0' || value[i] > '9' {
-			return false
-		}
-	}
-	hour, errH := strconv.Atoi(value[:2])
-	minute, errM := strconv.Atoi(value[3:])
-	return errH == nil && errM == nil && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
 }
 
 func (c *Config) normalizeAlerting() error {

@@ -24,24 +24,19 @@ func TestDefault(t *testing.T) {
 	if c.SoftRateDur.Seconds() != 600 {
 		t.Errorf("soft=%v want 600s", c.SoftRateDur)
 	}
-	if c.Update.AutoEnabled {
-		t.Error("update.auto_enabled default should be false")
-	}
-	if c.Update.AutoTime != "04:00" {
-		t.Errorf("update.auto_time=%q want 04:00", c.Update.AutoTime)
-	}
 }
 
-func TestUpdateAutoTimeValidation(t *testing.T) {
-	for _, value := range []string{"4:00", "+0:00", "24:00", "12:60", "noon"} {
-		if _, err := ParseConfig([]byte(`{"update":{"auto_time":"` + value + `"}}`)); err == nil {
-			t.Fatalf("auto_time %q should be rejected", value)
+// TestLegacyUpdateConfigIgnored 旧 config.json 里的 update 段仍可解析（不报错），
+// 但不再参与任何逻辑/校验：自动更新功能已移除。
+func TestLegacyUpdateConfigIgnored(t *testing.T) {
+	for _, value := range []string{"00:00", "04:00", "23:59", "4:00", "noon", ""} {
+		c, err := ParseConfig([]byte(`{"update":{"auto_enabled":true,"auto_time":"` + value +
+			`","proxy":"socks5://127.0.0.1:1080","proxy_from_env":false,"mirror":"https://ghfast.top/"}}`))
+		if err != nil {
+			t.Fatalf("旧 update 配置 auto_time=%q 不应导致加载失败: %v", value, err)
 		}
-	}
-	for _, value := range []string{"00:00", "04:00", "23:59"} {
-		c, err := ParseConfig([]byte(`{"update":{"auto_time":"` + value + `"}}`))
-		if err != nil || c.Update.AutoTime != value {
-			t.Fatalf("auto_time %q parse failed: cfg=%+v err=%v", value, c, err)
+		if !c.Update.AutoEnabled || c.Update.AutoTime != value || c.Update.Proxy != "socks5://127.0.0.1:1080" || c.Update.Mirror != "https://ghfast.top/" {
+			t.Fatalf("旧 update 字段应保留解析但不生效: %+v", c.Update)
 		}
 	}
 }

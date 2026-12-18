@@ -33,11 +33,11 @@ const ctx = {
   api: async () => store.payload,
   esc: x => String(x == null ? '' : x),
   setHTML: () => {}, toast: () => {},
-  renderUpdateStatus: () => {}, renderExpirySnapshot: () => {},
+  renderExpirySnapshot: () => {},
   renderAccounts: () => { calls.accounts++; },
   renderModelLocks: () => { calls.locks++; },
   startPolling: () => {},
-  pollAutoRefresh: true, pollIntervalMs: 5000, updateData: null,
+  pollAutoRefresh: true, pollIntervalMs: 5000,
 };
 vm.createContext(ctx);
 vm.runInContext(src.slice(s, e), ctx);

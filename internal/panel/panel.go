@@ -36,7 +36,6 @@ import (
 	"github.com/misakano7545/workbuddy2api-panel/internal/reqlog"
 	"github.com/misakano7545/workbuddy2api-panel/internal/scheduler"
 	"github.com/misakano7545/workbuddy2api-panel/internal/taskhist"
-	"github.com/misakano7545/workbuddy2api-panel/internal/updater"
 	"github.com/misakano7545/workbuddy2api-panel/internal/upstream"
 	"github.com/misakano7545/workbuddy2api-panel/internal/usage"
 )
@@ -53,7 +52,6 @@ type Config struct {
 	APIKey           string // 空 = 不鉴权（与主服务同语义）；与 Live 同时给出时 Live 优先
 	RedisMode        string // "upstash" / "noop"，仅观测透出
 	Version          string // 面板版本号（展示用）
-	Updater          *updater.Manager
 
 	// PollIntervalSec 前端自动刷新间隔（秒）。0 = 用前端缺省值。
 	// 面板每轮刷新会重建若干表格并打一批接口；账号多、或只是开着面板当监控用
@@ -402,11 +400,6 @@ func (p *Panel) routes() {
 	p.mux.HandleFunc("GET /panel/api/agent_config", p.agentConfig)
 	p.mux.HandleFunc("POST /panel/api/model_hidden", p.setModelHidden)
 	p.mux.HandleFunc("POST /panel/api/model_effort", p.setModelEffort)
-	p.mux.HandleFunc("GET /panel/api/update", p.updateStatus)
-	p.mux.HandleFunc("POST /panel/api/update/check", p.checkUpdate)
-	p.mux.HandleFunc("POST /panel/api/update/install", p.installUpdate)
-	// 更新通道探测（issue #198）：分别探版本元数据与资产下载两条路。
-	p.mux.HandleFunc("POST /panel/api/update/probe", p.probeUpdate)
 }
 
 // publicPanelPaths 免鉴权的精确路径：静态页面与脚本本身不含秘密，其余一律要密钥。
@@ -476,7 +469,6 @@ func (p *Panel) overview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":           p.cfg.Version,
 		"poll_interval_sec": p.cfg.PollIntervalSec,
-		"update":            p.updateSnapshot(),
 		"uptime_sec":        int(time.Since(p.started).Seconds()),
 		"auth_required":     p.apiKey() != "",
 		"redis_mode":        p.cfg.RedisMode,
@@ -550,13 +542,6 @@ func (p *Panel) balanceRefreshedAt() time.Time {
 		return time.Time{}
 	}
 	return p.cfg.Scheduler.BalanceRefreshedAt()
-}
-
-func (p *Panel) updateSnapshot() any {
-	if p.cfg.Updater == nil {
-		return nil
-	}
-	return p.cfg.Updater.Status()
 }
 
 // logsHandler 返回日志环形缓冲快照（时间升序，含频道标记 chat/task/sys）。

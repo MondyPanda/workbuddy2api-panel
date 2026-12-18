@@ -39,7 +39,6 @@ import (
 	"github.com/misakano7545/workbuddy2api-panel/internal/server"
 	"github.com/misakano7545/workbuddy2api-panel/internal/session"
 	"github.com/misakano7545/workbuddy2api-panel/internal/taskhist"
-	"github.com/misakano7545/workbuddy2api-panel/internal/updater"
 	"github.com/misakano7545/workbuddy2api-panel/internal/upstream"
 	"github.com/misakano7545/workbuddy2api-panel/internal/usage"
 )
@@ -47,7 +46,6 @@ import (
 // appVersion 面板版本，透出到 /panel/api/overview。
 // 本地构建保持 dev。发布构建由 CI 用 -X 注入上海时间（2026.9.26.711），不跟上游 1.x。
 var appVersion = "dev"
-var appRepository = "misakano7545/workbuddy2api-panel"
 
 // insecureKeyWarning 空 api_key = 完全不鉴权（httpauth.VerifyBearer 对空 key 恒放
 // 行），样例占位符 test_key = 人尽皆知的弱密钥；叠加非回环监听（显式配成
@@ -91,13 +89,6 @@ func stateSibling(stateFile, name string) string {
 
 func main() {
 	prepareDesktopUI()
-	if handled, err := updater.HandleSelfUpdate(os.Args); handled {
-		if err != nil {
-			log.Printf("[updater] %v", err)
-			os.Exit(1)
-		}
-		return
-	}
 	cfgPath := flag.String("config", "config.json", "配置文件路径（默认当前目录 config.json；不存在时自动生成推荐配置）")
 	flag.Parse()
 	// 实际生效的配置路径。必须在 flag.Parse() **之后**取值：flag.String 返回的指针
@@ -564,7 +555,6 @@ func main() {
 	up.SetCreditObserver(creditHist.Observe)
 	log.Printf("[credithist] 积分历史已启用: %s", stateSibling(cfg.StateFile, "credit-history.json"))
 
-	updateManager := updater.New(appVersion, appRepository, *cfgPath, updateSettingsFrom(cfg))
 	var pn *panel.Panel
 	pn = panel.New(panel.Config{
 		Pool:       p,
@@ -609,7 +599,6 @@ func main() {
 			return gw.ReleaseRestriction()
 		},
 		Version:         appVersion,
-		Updater:         updateManager,
 		PollIntervalSec: cfg.Panel.PollIntervalSec,
 		Live:            live,
 		// 模型上限探测数据（scripts/probe_max_tokens.py --panel-out 写入）：
@@ -625,11 +614,6 @@ func main() {
 			fields, err := saveConfig(raw, *cfgPath, live, p, up, sch, gw, pn, cfg)
 			if err != nil {
 				return nil, err
-			}
-			if saved, loadErr := Load(*cfgPath); loadErr == nil {
-				updateManager.Configure(updateSettingsFrom(saved))
-			} else if loadErr != nil {
-				log.Printf("WARN: reload update settings: %v", loadErr)
 			}
 			return fields, nil
 		},
@@ -764,8 +748,6 @@ func main() {
 		go warmModelRates(ctx, up, p)
 		proxies.Run(proxyCtx)
 	}()
-	updateManager.SetRestart(stop)
-	go updateManager.Run(ctx)
 	// 账号目录热重载（issue #199）：外部同步进来的 auths/*.json 不必重启进程即可入池，
 	// 删文件也会在连续 N 次扫描确认后出池。面板「刷新」按钮之外还提供
 	// POST /panel/api/accounts/reload 给脚本用；间隔 0s 时只保留手动接口。
@@ -1063,28 +1045,6 @@ func effortPolicyOf(cfg *Config) *upstream.EffortPolicy {
 		ClientPriority: cfg.Thinking.ClientPriority,
 		OverrideScope:  cfg.Thinking.OverrideScope,
 		ModelDefaults:  cfg.Thinking.ModelDefaults,
-	}
-}
-
-// updateSettingsFrom 把 config 的 update 段翻成 updater.Settings（issue #198）。
-//
-// 单独抽成函数是因为「启动装配」与「配置保存后热更新」两处必须用同一口 IO——
-// 各写一份字面量时，新增字段必然只接一处（热更新丢了 proxy/mirror，面板看着
-// 保存成功、实际还是旧通道）。
-//
-// proxy_from_env 在 config 里是 *bool：JSON 缺键 = 未表态 → 沿用环境变量（历史
-// 行为，也是绝大多数部署的实际形态）；显式 false 才完全不读环境。
-func updateSettingsFrom(u *Config) updater.Settings {
-	fromEnv := true
-	if u.Update.ProxyFromEnv != nil {
-		fromEnv = *u.Update.ProxyFromEnv
-	}
-	return updater.Settings{
-		AutoEnabled:  u.Update.AutoEnabled,
-		AutoTime:     u.Update.AutoTime,
-		Proxy:        u.Update.Proxy,
-		ProxyFromEnv: fromEnv,
-		Mirror:       u.Update.Mirror,
 	}
 }
 

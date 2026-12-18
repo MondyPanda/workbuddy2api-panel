@@ -43,6 +43,45 @@ func TestSaveConfigPreservesAndUpdatesModelFallback(t *testing.T) {
 	}
 }
 
+// TestSaveConfigPreservesLegacyUpdateConfig 面板保存其他配置（不再提交 update 段）时，
+// 旧 config.json 里已有的 update 配置必须原样保留，不能被覆盖或丢失。
+func TestSaveConfigPreservesLegacyUpdateConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	old := `{"listen":"127.0.0.1:7863","api_key":"old","update":{"auto_enabled":true,"auto_time":"06:30","proxy":"socks5://127.0.0.1:1080","proxy_from_env":false,"mirror":"https://ghfast.top/","custom_legacy":42}}`
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := ParseConfig([]byte(old))
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := livecfg.New(livecfg.Snapshot{APIKey: cfg.APIKey})
+	p := pool.New("")
+	defer p.Close()
+	up := upstream.New()
+	sch := scheduler.New(scheduler.Config{Pool: p, Upstream: up})
+	if _, err := saveConfig([]byte(`{"api_key":"new"}`), path, live, p, up, sch, nil, nil, cfg); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(saved, &got); err != nil {
+		t.Fatal(err)
+	}
+	u, ok := got["update"].(map[string]any)
+	if !ok {
+		t.Fatalf("保存其他配置后 update 段丢失: %s", saved)
+	}
+	if u["auto_enabled"] != true || u["auto_time"] != "06:30" ||
+		u["proxy"] != "socks5://127.0.0.1:1080" || u["proxy_from_env"] != false ||
+		u["mirror"] != "https://ghfast.top/" || u["custom_legacy"] != float64(42) {
+		t.Fatalf("历史 update 配置被改写: %v", u)
+	}
+}
+
 // TestSaveConfigReportsActualAndPendingRestarts 重启清单 = 「运行中配置 vs 新配置」的
 // 实际差异：改动即入列、第二处保存不丢上一处的待重启项、改回原值自动清除。
 // 移植上游 PR #104（saveConfig 多传 running 基线；本 fork 多 gw/pn 两参传 nil）。
